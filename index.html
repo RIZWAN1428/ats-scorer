@@ -47,6 +47,17 @@
           <h2>Resume</h2>
           <button class="link" id="toggle-resume-text" hidden>Edit text</button>
         </div>
+        <div class="seg" id="source-toggle" role="tablist" aria-label="Resume format">
+          <button data-source="file" class="is-active">PDF / Word</button>
+          <button data-source="tex">LaTeX (Overleaf)</button>
+        </div>
+
+        <div class="saved" id="saved-row" hidden>
+          <select id="saved-select" class="input" aria-label="Saved resumes"></select>
+          <button class="btn-sm" id="load-saved">Load</button>
+          <a class="link small" id="edit-on-github" target="_blank" rel="noopener">Edit on GitHub</a>
+        </div>
+
         <label class="drop" id="drop">
           <input type="file" id="resume-file" accept=".pdf,.docx,.txt,.md">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
@@ -54,6 +65,22 @@
           <span id="drop-sub">PDF, DOCX or TXT</span>
         </label>
         <textarea id="resume-text" class="textarea" rows="14" placeholder="…or paste your resume as plain text" hidden></textarea>
+
+        <div class="tex-actions" id="tex-actions" hidden>
+          <button class="btn-sm accent" data-act="pdf">Download PDF</button>
+          <button class="btn-sm" data-act="save">Save to GitHub</button>
+          <span class="muted small tex-status" role="status"></span>
+        </div>
+        <div class="token-box" id="token-box" hidden>
+          <p>To save from the app, paste a GitHub <b>fine-grained token</b> with access to only this repo and <b>Contents: Read and write</b>.
+            It stays in this browser only. <a class="link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a token</a></p>
+          <div class="token-row">
+            <input type="password" class="input" id="token-input" placeholder="github_pat_…" autocomplete="off">
+            <button class="btn-sm accent" id="token-save">Save token</button>
+          </div>
+        </div>
+
+        <p class="hint" id="tex-hint" hidden>Built in Overleaf? Switch to <b>LaTeX</b> and upload the .tex (Overleaf: Menu → Download → Source) so edits keep your design.</p>
         <button class="link small" id="paste-resume">Paste text instead</button>
       </div>
 

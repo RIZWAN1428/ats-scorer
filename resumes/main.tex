@@ -1,0 +1,88 @@
+%-------------------------------------------------------------
+% Sample resume. Replace with your own Overleaf main.tex
+% (Overleaf: Menu -> Download -> Source). Single file, pdflatex.
+%-------------------------------------------------------------
+\documentclass[letterpaper,11pt]{article}
+
+\usepackage[empty]{fullpage}
+\usepackage{titlesec}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tabularx}
+\input{glyphtounicode}
+\pdfgentounicode=1
+
+\pagestyle{empty}
+\addtolength{\oddsidemargin}{-0.5in}
+\addtolength{\evensidemargin}{-0.5in}
+\addtolength{\textwidth}{1in}
+\addtolength{\topmargin}{-.5in}
+\addtolength{\textheight}{1.0in}
+\urlstyle{same}
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+
+\titleformat{\section}{\vspace{-4pt}\scshape\raggedright\large}{}{0em}{}[\color{black}\titlerule \vspace{-5pt}]
+
+\newcommand{\resumeItem}[1]{\item\small{#1 \vspace{-2pt}}}
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-2pt}\item
+    \begin{tabular*}{0.97\textwidth}[t]{l@{\extracolsep{\fill}}r}
+      \textbf{#1} & #2 \\
+      \textit{\small#3} & \textit{\small #4} \\
+    \end{tabular*}\vspace{-7pt}
+}
+\renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
+\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+
+\begin{document}
+
+\begin{center}
+    \textbf{\Huge \scshape Jane Doe} \\ \vspace{1pt}
+    \small +1 415 555 0100 $|$ \href{mailto:jane@example.com}{\underline{jane@example.com}} $|$
+    \href{https://linkedin.com/in/janedoe}{\underline{linkedin.com/in/janedoe}}
+\end{center}
+
+\section{Summary}
+Backend developer focused on reliable distributed services.
+
+\section{Experience}
+  \resumeSubHeadingListStart
+    \resumeSubheading
+      {Software Engineer}{Jan 2020 -- Present}
+      {Fintech Co}{Remote}
+      \resumeItemListStart
+        \resumeItem{Responsible for building payment services in \textbf{Python} and Django serving 2M requests/day}
+        \resumeItem{Worked on migrating the monolith to microservices on k8s}
+        \resumeItem{Built internal REST APIs used by 12 product teams \& partners}
+      \resumeItemListEnd
+    \resumeSubheading
+      {Junior Developer}{Jun 2018 -- Dec 2019}
+      {Startup}{New York, NY}
+      \resumeItemListStart
+        \resumeItem{Helped maintain Postgres databases and wrote SQL reports for finance}
+        \resumeItem{Developed dashboards for the operations team to track incidents}
+      \resumeItemListEnd
+  \resumeSubHeadingListEnd
+
+\section{Education}
+  \resumeSubHeadingListStart
+    \resumeSubheading
+      {State University}{2014 -- 2018}
+      {B.S. in Computer Science}{Austin, TX}
+  \resumeSubHeadingListEnd
+
+\section{Technical Skills}
+ \begin{itemize}[leftmargin=0.15in, label={}]
+    \small{\item{
+     \textbf{Languages}{: Python, SQL, JavaScript} \\
+     \textbf{Tools}{: Django, Postgres, Docker, k8s, Redis, Git}
+    }}
+ \end{itemize}
+
+\end{document}

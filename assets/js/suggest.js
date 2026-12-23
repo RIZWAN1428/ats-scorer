@@ -2,8 +2,47 @@
 // score gain it would give (measured by re-scoring the edited resume).
 import { PHRASE_VERBS, WEAK_PHRASES, pastTense } from "./lexicon.js";
 import { analyzeResume } from "./resume.js";
+import { escapeLatex, latexToText, patchLine } from "./latex.js";
 import { scoreMatch } from "./scorer.js";
 import { contentTokens, escapeRe, stem } from "./text.js";
+
+/** Same edits, written into LaTeX source (Overleaf) instead of plain text. Formatting is kept. */
+export function applyEditsTex(source, edits) {
+  const lines = source.replace(/\r/g, "").split("\n");
+  for (const e of edits.filter((x) => x.kind === "replace")) {
+    const plain = latexToText(lines.join("\n")).split("\n")[e.index];
+    lines[e.index] = patchLine(lines[e.index], e.apply(plain));
+  }
+  const inserts = edits.filter((e) => e.kind === "insert");
+  if (inserts.length) {
+    const r = analyzeResume(latexToText(lines.join("\n")));
+    const docEnd = lines.findIndex((l) => /\\end\{document\}/.test(l));
+    const plan = inserts.map((e) => {
+      const start = r.headings[e.section];
+      const text = escapeLatex(e.text);
+      if (start !== undefined) {
+        let end = start;
+        while (end + 1 < lines.length && r.lineSection[end + 1] === e.section) end++;
+        return { at: end + 1, lines: [text] };
+      }
+      const name = e.section === "summary" ? "Summary" : e.heading || "Skills";
+      if (e.section === "summary") {
+        const first = Math.min(...Object.values(r.headings), docEnd < 0 ? lines.length : docEnd);
+        return { at: first, lines: [`\\section{${name}}`, text, ""] };
+      }
+      return { at: docEnd < 0 ? lines.length : docEnd, lines: [`\\section{${name}}`, text, ""] };
+    });
+    plan.sort((a, b) => b.at - a.at).forEach((p) => lines.splice(p.at, 0, ...p.lines));
+  }
+  return lines.join("\n");
+}
+
+// Word a skill the way the JD does (ATS keyword search is literal): "data pipelines", not "ETL".
+const jdTerm = (s) => {
+  const f = s.form.toLowerCase(), n = s.name.toLowerCase();
+  if (f === n || n.includes(f)) return s.name; // "event-driven" is a fragment of "Event-driven architecture"
+  return s.form.charAt(0).toUpperCase() + s.form.slice(1);
+};
 
 const withPhrase = (line, phrase) => {
   const end = /[.;]$/.test(line) ? "." : "";
@@ -71,7 +110,7 @@ export function buildSuggestions(jd, r, result) {
   // 1. Missing hard skills: add to Skills list, and prove required ones in a bullet.
   const missing = skills.items.filter((s) => !s.found).sort((a, b) => b.weight - a.weight).slice(0, 10);
   if (missing.length && sLine === null) {
-    const list = missing.filter((s) => !s.soft).map((s) => s.name);
+    const list = missing.filter((s) => !s.soft).map(jdTerm);
     if (list.length) cards.push({
       type: "skill", priority: 3, title: "Add a Skills section",
       why: `The JD asks for ${list.join(", ")}. ATS keyword search looks for a plain Skills list first.`,
@@ -81,7 +120,7 @@ export function buildSuggestions(jd, r, result) {
   }
   const optional = missing.filter((s) => !s.required && !s.soft);
   if (sLine !== null && optional.length) {
-    const names = optional.map((s) => s.name).join(", ");
+    const names = optional.map(jdTerm).join(", ");
     const before = r.lines[sLine];
     const add = (l) => `${l.replace(/[,.;\s]+$/, "")}, ${names}`;
     cards.push({
@@ -95,12 +134,12 @@ export function buildSuggestions(jd, r, result) {
     const edits = [];
     if (sLine !== null && !s.soft) {
       const before = r.lines[sLine];
-      edits.push({ kind: "replace", index: sLine, apply: (l) => `${l.replace(/[,.;\s]+$/, "")}, ${s.name}`, before, after: `${before.replace(/[,.;\s]+$/, "")}, ${s.name}` });
+      edits.push({ kind: "replace", index: sLine, apply: (l) => `${l.replace(/[,.;\s]+$/, "")}, ${jdTerm(s)}`, before, after: `${before.replace(/[,.;\s]+$/, "")}, ${jdTerm(s)}` });
     }
     if (s.required || s.soft || sLine === null) {
       const b = pickBullet(s.context);
       if (b) {
-        const phrase = s.soft ? `collaborating cross-functionally (${s.name.toLowerCase()})` : `using ${s.name}`;
+        const phrase = s.soft ? `collaborating cross-functionally (${s.name.toLowerCase()})` : `using ${jdTerm(s)}`;
         edits.push({ kind: "replace", index: b.index, apply: (l) => withPhrase(l, phrase), before: b.text, after: withPhrase(b.text, phrase) });
       }
     }
