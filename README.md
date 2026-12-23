@@ -7,7 +7,11 @@ Score a resume against a job description the way an ATS (Greenhouse, Lever, Ashb
 - **One job:** score + breakdown + "change this line to this" edits, each with its measured score gain. "Apply to resume" edits the text and re-scores live.
 - **Several jobs:** one resume against any number of JDs, ranked, with "Tailor →" to jump into edits for any of them.
 - **JD-only matching:** company intro, mission, perks, salary and EEO text are filtered out. "What was scored from the JD" shows exactly which lines counted.
-- **Reads PDF, DOCX, TXT** (or pasted text). PDF layout checks: two columns, images, page count.
+- **Reads PDF, DOCX, TXT, LaTeX** (or pasted text). PDF layout checks: two columns, images, page count.
+- **PDF / Word ↔ LaTeX toggle** on the resume card. Each keeps its own resume.
+- **Saved resumes (`resumes/` folder):** every `.tex` there shows up under LaTeX → Saved resumes, on any device. Edit it on GitHub ("Edit on GitHub" link works on mobile) or press **Save to GitHub** in the app.
+- **Download PDF** compiles your LaTeX with the free [YtoTech LaTeX-on-HTTP](https://github.com/YtoTech/latex-on-http) service (pdflatex, full TeX Live). The .tex is sent there only when you click it. Backup: "Open in Overleaf".
+- **Overleaf / LaTeX mode:** upload your `.tex` and edits are written into the LaTeX source itself (commands, `\textbf{}`, `\resumeItem{}` and escapes are kept). Copy it, download the `.tex`, or open it in Overleaf, then Recompile for a PDF with your original design.
 
 ## How the score works
 
@@ -30,7 +34,13 @@ assets/css/style.css
 assets/js/
   app.js       UI
   jd.js        JD cleaning + skills/keyphrases/title/years/degree
-  resume.js    PDF/DOCX/TXT reading + resume sections, dates
+  resume.js    PDF/DOCX/TXT/TeX reading + resume sections, dates
+  latex.js     LaTeX → text with position map, writes edits back into .tex
+  github.js    list / load / save resumes/ via the GitHub API
+  compile.js   LaTeX → PDF (YtoTech service)
+  config.js    repo owner/name, resumes folder, compile URL
+resumes/
+  main.tex     your saved resume (replace the sample)
   scorer.js    weighted score, knockouts, format checks
   suggest.js   edits + per-edit score gain
   lexicon.js   skill dictionary, stopwords, heading rules
@@ -64,4 +74,14 @@ Open http://localhost:8080.
 3. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main`, folder `/ (root)` → Save**.
 4. After about a minute the site is live at `https://<your-username>.github.io/ats-scorer/`.
 
-Every later `git push` to `main` redeploys automatically. `.nojekyll` is included so GitHub serves the files as-is.
+Every later `git push` to `main` redeploys automatically.
+
+## Saving from the app (optional, for phone + web)
+
+"Save to GitHub" writes `resumes/<file>.tex` through the GitHub API. It needs a token, created once per device:
+
+1. GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate new token.
+2. Repository access: **Only select repositories → ats-scorer**. Permissions: **Contents → Read and write**. Nothing else.
+3. Paste it in the app when asked. It's kept in that browser's local storage only.
+
+Without a token you can still load saved resumes and edit them via the "Edit on GitHub" link. The repo owner/name are set in `assets/js/config.js`. `.nojekyll` is included so GitHub serves the files as-is.

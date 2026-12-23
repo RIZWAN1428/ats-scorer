@@ -2,6 +2,7 @@
 // way an ATS parser (Greenhouse, Lever, Ashby) does.
 import { DEGREES, RESUME_SECTIONS, WEAK_PHRASES } from "./lexicon.js";
 import { findSkills, stemTokens } from "./text.js";
+import { latexToText } from "./latex.js";
 
 const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
 const PDFJS_WORKER = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
@@ -30,8 +31,12 @@ export async function readResumeFile(file) {
     const { value } = await window.mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
     return { text: value, meta: { type: "docx" } };
   }
+  if (ext === "tex") {
+    const source = await file.text();
+    return { text: latexToText(source), source, meta: { type: "tex" } };
+  }
   if (ext === "txt" || ext === "md") return { text: await file.text(), meta: { type: "txt" } };
-  throw new Error("Use a PDF, DOCX or TXT file.");
+  throw new Error("Use a PDF, DOCX, TXT or LaTeX (.tex) file.");
 }
 
 async function readPdf(file) {

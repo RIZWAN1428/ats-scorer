@@ -1,16 +1,23 @@
-// UI wiring. All work happens in the browser; nothing is sent anywhere.
+// UI wiring. Scoring happens in the browser. Network is used only when you load/save
+// a resume from the repo or click "Download PDF" (LaTeX compile service).
 import { analyzeJD } from "./jd.js";
 import { analyzeResume, readResumeFile } from "./resume.js";
 import { LABELS, WEIGHTS, labelFor, scoreMatch } from "./scorer.js";
-import { applyEdits, buildSuggestions } from "./suggest.js";
+import { applyEdits, applyEditsTex, buildSuggestions } from "./suggest.js";
+import { escapeLatex, isLatex, latexToText } from "./latex.js";
+import { editUrl, getToken, listResumes, loadResume, saveResume, setToken } from "./github.js";
+import { compileLatex } from "./compile.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const STORE = "ats-scorer:v1";
 
+const blankResume = (type = "txt") => ({ text: "", source: "", meta: { type }, fileName: "", path: "" });
 const state = {
   mode: "single",
-  resume: { text: "", meta: { type: "txt" }, fileName: "" },
+  source: "file", // "file" (PDF/Word/TXT) or "tex" (LaTeX/Overleaf)
+  stash: { file: blankResume(), tex: blankResume("tex") },
+  resume: null,
   jdSingle: "",
   jds: [{ title: "", body: "" }, { title: "", body: "" }],
   filter: "all",
@@ -18,11 +25,21 @@ const state = {
 
 // ---------- persistence ----------
 function save() {
-  const { mode, resume, jdSingle, jds } = state;
-  try { localStorage.setItem(STORE, JSON.stringify({ mode, resume, jdSingle, jds })); } catch { /* storage full or blocked */ }
+  state.stash[state.source] = state.resume;
+  const { mode, source, stash, jdSingle, jds } = state;
+  try { localStorage.setItem(STORE, JSON.stringify({ mode, source, stash, jdSingle, jds })); } catch { /* storage full or blocked */ }
 }
 function load() {
-  try { Object.assign(state, JSON.parse(localStorage.getItem(STORE)) || {}); } catch { /* ignore */ }
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE)) || {};
+    if (saved.resume && !saved.stash) { // older version kept one resume
+      saved.stash = { file: blankResume(), tex: blankResume("tex") };
+      saved.stash[saved.resume.meta?.type === "tex" ? "tex" : "file"] = saved.resume;
+      delete saved.resume;
+    }
+    Object.assign(state, saved);
+  } catch { /* ignore */ }
+  state.resume = state.stash[state.source] || blankResume(state.source === "tex" ? "tex" : "txt");
 }
 
 // ---------- inputs ----------
@@ -30,7 +47,8 @@ const els = {
   drop: $("#drop"), file: $("#resume-file"), dropTitle: $("#drop-title"), dropSub: $("#drop-sub"),
   resumeText: $("#resume-text"), pasteBtn: $("#paste-resume"), toggleText: $("#toggle-resume-text"),
   jdText: $("#jd-text"), single: $("#single-jd"), multi: $("#multi-jd"), jdList: $("#jd-list"),
-  addJd: $("#add-jd"), jdCount: $("#jd-count"), scoreBtn: $("#score-btn"), status: $("#status"), results: $("#results"),
+  addJd: $("#add-jd"), savedRow: $("#saved-row"), savedSelect: $("#saved-select"), loadSaved: $("#load-saved"),
+  editGh: $("#edit-on-github"), texActions: $("#tex-actions"), tokenBox: $("#token-box"), tokenInput: $("#token-input"), texHint: $("#tex-hint"), jdCount: $("#jd-count"), scoreBtn: $("#score-btn"), status: $("#status"), results: $("#results"),
 };
 
 function setMode(mode) {
@@ -50,24 +68,110 @@ function renderResumeState() {
   const { text, fileName } = state.resume;
   const words = text.split(/\s+/).filter(Boolean).length;
   els.drop.classList.toggle("has-file", !!fileName && !!text);
-  els.dropTitle.textContent = fileName || "Drop your resume here or browse";
-  els.dropSub.textContent = fileName ? `${words} words read · click to replace` : "PDF, DOCX or TXT";
   els.toggleText.hidden = !text;
   els.pasteBtn.hidden = !!text || !els.resumeText.hidden;
-  if (els.resumeText.value !== text) els.resumeText.value = text;
+  const shown = isTex() ? state.resume.source : text;
+  if (els.resumeText.value !== shown) els.resumeText.value = shown;
+  const tex = state.source === "tex";
+  els.dropSub.textContent = fileName
+    ? `${words} words read${tex ? " from LaTeX" : ""} · click to replace`
+    : tex ? "Your Overleaf .tex file" : "PDF, DOCX or TXT";
+  els.dropTitle.textContent = fileName || (tex ? "Drop main.tex here or browse" : "Drop your resume here or browse");
+  els.texHint.hidden = state.resume.meta?.type !== "pdf";
+  els.texActions.hidden = !tex || !state.resume.source;
+  els.toggleText.textContent = els.resumeText.hidden ? (tex ? "Edit LaTeX" : "Edit text") : "Hide";
+  els.resumeText.classList.toggle("is-tex", isTex());
 }
 
 async function handleFile(file) {
   if (!file) return;
+  const wantTex = /\.tex$/i.test(file.name);
+  if (wantTex !== (state.source === "tex")) setSource(wantTex ? "tex" : "file");
   setStatus(`Reading ${file.name}…`);
   try {
-    const { text, meta } = await readResumeFile(file);
-    state.resume = { text, meta, fileName: file.name };
+    const { text, meta, source = "" } = await readResumeFile(file);
+    state.resume = { text, source, meta, fileName: file.name, path: "" };
+    els.results.innerHTML = "";
     renderResumeState();
     setStatus(text.trim().length < 200 ? "Very little text could be read. Is this a scanned PDF?" : "");
     save();
   } catch (err) {
     setStatus(err.message || "Could not read that file.");
+  }
+}
+
+function setSource(src) {
+  state.stash[state.source] = state.resume;
+  state.source = src;
+  state.resume = state.stash[src] || blankResume(src === "tex" ? "tex" : "txt");
+  const tex = src === "tex";
+  document.querySelectorAll("#source-toggle button").forEach((b) => b.classList.toggle("is-active", b.dataset.source === src));
+  els.file.accept = tex ? ".tex" : ".pdf,.docx,.txt,.md";
+  els.savedRow.hidden = !tex;
+  els.tokenBox.hidden = true;
+  els.resumeText.placeholder = tex ? "…or paste your LaTeX source" : "…or paste your resume as plain text";
+  els.pasteBtn.textContent = tex ? "Paste LaTeX instead" : "Paste text instead";
+  els.resumeText.hidden = true;
+  els.results.innerHTML = "";
+  renderResumeState(); save();
+  if (tex) refreshSaved({ autoload: !state.resume.source });
+}
+
+async function refreshSaved({ autoload = false } = {}) {
+  const files = await listResumes();
+  const current = state.resume.path;
+  els.savedSelect.innerHTML = files.map((f) => `<option value="${esc(f)}"${f === current ? " selected" : ""}>${esc(f.split("/").pop())}</option>`).join("");
+  els.editGh.href = editUrl(els.savedSelect.value);
+  if (autoload && files.length) loadSaved(files[0], { quiet: true });
+}
+
+async function loadSaved(path, { quiet = false } = {}) {
+  texStatus("Loading…");
+  try {
+    const source = await loadResume(path);
+    state.resume = { text: latexToText(source), source, meta: { type: "tex" }, fileName: path.split("/").pop(), path };
+    els.results.innerHTML = "";
+    renderResumeState(); save(); texStatus("");
+    if (!quiet) toast(`Loaded ${path}`);
+  } catch (e) {
+    texStatus(""); if (!quiet) setStatus(e.message);
+  }
+}
+
+function texStatus(msg) { const el = $(".tex-status"); if (el) el.textContent = msg; }
+
+const baseName = () => (state.resume.fileName || "resume").replace(/\.[^.]+$/, "");
+
+async function downloadPdf(btn) {
+  const label = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = "Compiling…"; }
+  try {
+    const blob = await compileLatex(state.resume.source);
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${baseName()}.pdf` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast("PDF ready");
+  } catch (e) {
+    setStatus(`${e.message} You can also use “Open in Overleaf”.`);
+    toast("PDF compile failed");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
+}
+
+async function saveToGithub(btn) {
+  if (!getToken()) { els.tokenBox.hidden = false; els.tokenInput.focus(); els.tokenBox.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+  const path = state.resume.path || `resumes/${state.resume.fileName || "main.tex"}`;
+  const label = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+  try {
+    await saveResume(path, state.resume.source, `Update ${path.split("/").pop()} from ATS scorer`);
+    state.resume.path = path; save();
+    toast(`Saved to GitHub: ${path}`);
+    refreshSaved();
+  } catch (e) {
+    setStatus(e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
   }
 }
 
@@ -88,6 +192,8 @@ function renderJdList() {
   });
   els.jdCount.textContent = `${state.jds.length} job${state.jds.length === 1 ? "" : "s"}`;
 }
+
+const isTex = () => state.resume.meta?.type === "tex";
 
 function setStatus(msg) { els.status.textContent = msg; }
 
@@ -196,7 +302,7 @@ function suggestionCard(c, i) {
       <div class="add">${markAdded(stripBullet(e.before), stripBullet(e.after))}</div></div>`).join("");
   const actions = c.edits.length ? `<div class="sugg-actions">
       <button class="btn-sm accent" data-apply="${i}">Apply to resume</button>
-      <button class="btn-sm" data-copy="${i}">Copy new line</button>
+      <button class="btn-sm" data-copy="${i}">${isTex() ? "Copy LaTeX line" : "Copy new line"}</button>
       ${c.honest ? `<span class="honest">Only if it's true for you.</span>` : ""}</div>` : "";
   return `<div class="sugg" data-type="${c.type}">
     <div class="sugg-top"><div><div class="sugg-title">${esc(c.title)}</div><div class="sugg-why">${esc(c.why)}</div></div>${gain}</div>
@@ -239,9 +345,18 @@ function renderSingle({ jd, result, sugg }, previous) {
       <div class="sugg-head">
         <h3 style="margin:0">Edits that raise your score</h3>
         <div class="sugg-filters">${types.map((t) => `<button class="filter${t === state.filter ? " is-active" : ""}" data-filter="${t}">${TYPE_LABEL[t] || t}</button>`).join("")}
-          <button class="btn-sm" id="copy-resume">Copy edited resume</button></div>
+          </div>
       </div>
       <p class="muted small" style="margin:0">Ranked by score gain. Each gain is measured by re-scoring your resume with that one change.</p>
+      <div class="export">
+        ${isTex()
+          ? `<span><b>LaTeX mode:</b> edits are written into your .tex, your design is kept. Download the PDF, or save the .tex back to your repo.</span>
+             <span class="export-btns"><button class="btn-sm accent" data-act="pdf">Download PDF</button><button class="btn-sm" data-act="save">Save to GitHub</button>
+             <button class="btn-sm" id="copy-resume">Copy LaTeX</button><button class="btn-sm" id="download-resume">Download .tex</button><button class="btn-sm accent" id="apply-all">Apply all</button>
+             <button class="btn-sm" id="overleaf" title="Opens the edited .tex as a new Overleaf project. Custom .cls files from your project are not included.">Open in Overleaf</button></span>`
+          : `<span>Edits change the text copy of your resume. ${state.resume.meta?.type === "pdf" ? "Built in Overleaf? Switch to <b>LaTeX</b> and upload the .tex to get edits that keep your design." : "Paste the new lines back into your document."}</span>
+             <span class="export-btns"><button class="btn-sm" id="copy-resume">Copy edited text</button><button class="btn-sm" id="download-resume">Download .txt</button><button class="btn-sm accent" id="apply-all">Apply all</button></span>`}
+      </div>
       <div class="sugg-list">${sugg.cards.length ? sugg.cards.map(suggestionCard).join("") : `<p class="muted">Nothing left to fix. Nice.</p>`}</div>
     </div>
 
@@ -260,25 +375,73 @@ function renderSingle({ jd, result, sugg }, previous) {
   els.results.querySelectorAll("[data-filter]").forEach((b) => b.addEventListener("click", () => { state.filter = b.dataset.filter; applyFilter(); }));
   els.results.querySelectorAll("[data-apply]").forEach((b) => b.addEventListener("click", () => applyCard(sugg.cards[+b.dataset.apply])));
   els.results.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
-    copy(sugg.cards[+b.dataset.copy].edits.map((e) => stripBullet(e.after)).join("\n"));
+    copy(newLines(sugg.cards[+b.dataset.copy]));
   }));
-  $("#copy-resume").addEventListener("click", () => copy(state.resume.text));
+  $("#copy-resume").addEventListener("click", () => copy(isTex() ? state.resume.source : state.resume.text));
+  $("#download-resume").addEventListener("click", downloadResume);
+  $("#apply-all").addEventListener("click", () => applyCards(applyAllCards()));
+  $("#overleaf")?.addEventListener("click", openInOverleaf);
+}
+
+// The edited line(s) to paste: LaTeX source lines in .tex mode, plain text otherwise.
+function newLines(card) {
+  const edits = card.template ? card.edits.map((e) => ({ ...e, apply: () => e.after })) : card.edits;
+  if (!isTex()) return card.edits.map((e) => stripBullet(e.after)).join("\n");
+  const out = applyEditsTex(state.resume.source, edits.filter((e) => e.kind === "replace")).split("\n");
+  return edits.map((e) => (e.kind === "replace" ? out[e.index].trim() : escapeLatex(e.text))).join("\n");
+}
+
+function downloadResume() {
+  const tex = isTex();
+  const base = (state.resume.fileName || "resume").replace(/\.[^.]+$/, "");
+  const blob = new Blob([tex ? state.resume.source : state.resume.text], { type: "text/plain" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${base}-edited.${tex ? "tex" : "txt"}` });
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+// Overleaf's public "open a snippet" endpoint: creates a new project from this .tex.
+function openInOverleaf() {
+  const f = Object.assign(document.createElement("form"), { method: "post", action: "https://www.overleaf.com/docs", target: "_blank" });
+  f.appendChild(Object.assign(document.createElement("input"), { type: "hidden", name: "encoded_snip", value: encodeURIComponent(state.resume.source) }));
+  document.body.appendChild(f); f.submit(); f.remove();
 }
 
 function applyFilter() {
   els.results.querySelectorAll(".filter").forEach((b) => b.classList.toggle("is-active", b.dataset.filter === state.filter));
   els.results.querySelectorAll(".sugg").forEach((s) => { s.hidden = state.filter !== "all" && s.dataset.type !== state.filter; });
+  const btn = $("#apply-all");
+  if (btn) {
+    const n = applyAllCards().length;
+    btn.textContent = `Apply all${state.filter === "all" ? "" : ` ${TYPE_LABEL[state.filter] || state.filter}`} (${n})`;
+    btn.disabled = !n;
+    btn.title = "Applies every suggestion shown below except “Add a number” placeholders, which need your real figures.";
+  }
 }
 
-function applyCard(card) {
+// Suggestions "Apply all" covers: the ones visible under the current filter, with edits,
+// skipping number placeholders (they'd put "[result: …]" into the resume).
+function applyAllCards() {
+  if (!last) return [];
+  return last.sugg.cards.filter((c) => c.edits.length && !c.template && (state.filter === "all" || c.type === state.filter));
+}
+
+const applyCard = (card) => applyCards([card]);
+
+function applyCards(cards) {
+  if (!cards.length) return;
   const before = last.result.total;
-  state.resume.text = card.template
-    ? applyEdits(state.resume.text, card.edits.map((e) => ({ ...e, apply: () => e.after })))
-    : applyEdits(state.resume.text, card.edits);
+  const edits = cards.flatMap((card) => (card.template ? card.edits.map((e) => ({ ...e, apply: () => e.after })) : card.edits));
+  if (isTex()) {
+    state.resume.source = applyEditsTex(state.resume.source, edits);
+    state.resume.text = latexToText(state.resume.source);
+  } else {
+    state.resume.text = applyEdits(state.resume.text, edits);
+  }
   renderResumeState(); save();
   runSingle({ scroll: false, previous: before });
   const diff = Math.round((last.result.total - before) * 10) / 10;
-  toast(diff > 0 ? `Applied. Score ${Math.round(before)} → ${Math.round(last.result.total)}` : "Applied to your resume text");
+  const what = cards.length > 1 ? `Applied ${cards.length} edits` : "Applied";
+  toast(diff > 0 ? `${what}. Score ${Math.round(before)} → ${Math.round(last.result.total)}` : `${what} to your resume`);
 }
 
 async function copy(text) {
@@ -316,6 +479,22 @@ function init() {
   renderJdList();
   renderResumeState();
   setMode(state.mode);
+  setSource(state.source);
+
+  document.querySelectorAll("#source-toggle button").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.source)));
+  els.savedSelect.addEventListener("change", () => { els.editGh.href = editUrl(els.savedSelect.value); });
+  els.loadSaved.addEventListener("click", () => loadSaved(els.savedSelect.value));
+  // Download PDF / Save buttons live in the resume card and in results; handle both.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    if (b.dataset.act === "pdf") downloadPdf(b);
+    if (b.dataset.act === "save") saveToGithub(b);
+  });
+  $("#token-save").addEventListener("click", () => {
+    setToken(els.tokenInput.value); els.tokenInput.value = ""; els.tokenBox.hidden = true;
+    if (getToken()) { toast("Token saved on this device"); saveToGithub($('#tex-actions [data-act="save"]')); }
+  });
 
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => setMode(t.dataset.mode)));
   els.file.addEventListener("change", (e) => handleFile(e.target.files[0]));
@@ -325,12 +504,19 @@ function init() {
   els.pasteBtn.addEventListener("click", () => { els.resumeText.hidden = false; els.pasteBtn.hidden = true; els.resumeText.focus(); });
   els.toggleText.addEventListener("click", () => {
     els.resumeText.hidden = !els.resumeText.hidden;
-    els.toggleText.textContent = els.resumeText.hidden ? "Edit text" : "Hide text";
+    renderResumeState();
   });
   els.resumeText.addEventListener("input", () => {
-    state.resume.text = els.resumeText.value;
-    if (!state.resume.fileName) state.resume.meta = { type: "txt" };
-    els.toggleText.hidden = !state.resume.text; save();
+    const v = els.resumeText.value;
+    if (state.source === "tex" || isLatex(v)) {
+      if (state.source !== "tex") { setSource("tex"); els.resumeText.hidden = false; els.resumeText.value = v; }
+      state.resume.source = v; state.resume.text = latexToText(v); state.resume.meta = { type: "tex" };
+    } else {
+      state.resume.text = v;
+      if (!state.resume.fileName) state.resume.meta = { type: "txt" };
+    }
+    els.toggleText.hidden = !state.resume.text;
+    els.texActions.hidden = state.source !== "tex" || !state.resume.source; save();
   });
   els.jdText.addEventListener("input", () => { state.jdSingle = els.jdText.value; save(); });
   els.addJd.addEventListener("click", () => { state.jds.push({ title: "", body: "" }); renderJdList(); save(); });
