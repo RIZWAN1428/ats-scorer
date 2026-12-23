@@ -1,0 +1,5 @@
+venv/
+_legacy_streamlit/
+__pycache__/
+*.db
+.claude/

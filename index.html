@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ATS Resume Scorer</title>
+  <meta name="description" content="Score your resume against a job description the way an ATS does, and get line-by-line edits to raise it. Runs entirely in your browser.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23C96442'/><path d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8"/><path d="M9 16.5l4.5 4.5L23 11.5"/></svg>
+        </span>
+        ATS Resume Scorer
+      </a>
+      <span class="topbar-note">Private: runs in your browser, nothing is uploaded</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>How well does your resume match the job?</h1>
+      <p>Scored only against what the job asks for: skills, keywords, title, experience and education.
+        Company pitch, perks and legal text are ignored, the way recruiters search in Greenhouse, Lever and Ashby.</p>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab is-active" role="tab" data-mode="single" aria-selected="true">
+        One job <span>score + line-by-line edits</span>
+      </button>
+      <button class="tab" role="tab" data-mode="multi" aria-selected="false">
+        Several jobs <span>compare and rank</span>
+      </button>
+    </nav>
+
+    <section class="inputs">
+      <!-- Resume -->
+      <div class="card">
+        <div class="card-head">
+          <h2>Resume</h2>
+          <button class="link" id="toggle-resume-text" hidden>Edit text</button>
+        </div>
+        <label class="drop" id="drop">
+          <input type="file" id="resume-file" accept=".pdf,.docx,.txt,.md">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+          <strong id="drop-title">Drop your resume here or browse</strong>
+          <span id="drop-sub">PDF, DOCX or TXT</span>
+        </label>
+        <textarea id="resume-text" class="textarea" rows="14" placeholder="…or paste your resume as plain text" hidden></textarea>
+        <button class="link small" id="paste-resume">Paste text instead</button>
+      </div>
+
+      <!-- Single JD -->
+      <div class="card" id="single-jd">
+        <div class="card-head"><h2>Job description</h2></div>
+        <textarea id="jd-text" class="textarea" rows="16" placeholder="Paste the full job post. You don't need to trim the company intro or benefits, they're filtered out."></textarea>
+      </div>
+
+      <!-- Multi JD -->
+      <div class="card" id="multi-jd" hidden>
+        <div class="card-head">
+          <h2>Job descriptions</h2>
+          <span class="muted small" id="jd-count"></span>
+        </div>
+        <div id="jd-list" class="jd-list"></div>
+        <button class="btn btn-ghost" id="add-jd">+ Add job description</button>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button class="btn btn-primary" id="score-btn">Score match</button>
+      <span class="muted small" id="status" role="status"></span>
+    </div>
+
+    <section id="results" class="results" aria-live="polite"></section>
+  </main>
+
+  <footer class="wrap footer">
+    Scores are an estimate of keyword-based ATS ranking, not a guarantee. Only add skills and phrases you can back up in an interview.
+  </footer>
+
+  <template id="jd-item-tpl">
+    <div class="jd-item">
+      <div class="jd-item-head">
+        <input class="input jd-title" placeholder="Job title (optional, auto-detected)">
+        <button class="icon-btn jd-remove" title="Remove" aria-label="Remove job description">×</button>
+      </div>
+      <textarea class="textarea jd-body" rows="6" placeholder="Paste job description"></textarea>
+    </div>
+  </template>
+
+  <script type="module" src="assets/js/app.js"></script>
+</body>
+</html>
